@@ -1,5 +1,6 @@
 import logging
 
+from delta import configure_spark_with_delta_pip
 from pyspark.sql import SparkSession
 
 from src.config import LOG_DISPLAY_ROWS, LOG_TRUNCATE_LENGTH, TELEMETRY_DATA_PATH
@@ -29,8 +30,18 @@ def main():
     generate_telemetry_data(200)
 
     # 2. Run ETL Pipeline
-    logger.info("Starting Spark session...")
-    spark = SparkSession.builder.appName("TelemetryFramework").master("local[*]").getOrCreate()
+    logger.info("Starting Spark session with Delta Lake support...")
+    builder = (
+        SparkSession.builder.appName("TelemetryFramework")
+        .master("local[*]")
+        .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
+        .config(
+            "spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog"
+        )
+    )
+
+    # Wrap the builder in the Delta configuration function
+    spark = configure_spark_with_delta_pip(builder).getOrCreate()
     spark.sparkContext.setLogLevel("ERROR")
 
     try:

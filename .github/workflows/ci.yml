@@ -29,6 +29,12 @@ jobs:
       - name: Install Dependencies
         run: uv sync --all-extras --dev
 
+      - name: Set up Java 17 (For Delta Lake compatibility)
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
       - name: Enforce Code Quality (Ruff Linter)
         run: uv run ruff check .
 

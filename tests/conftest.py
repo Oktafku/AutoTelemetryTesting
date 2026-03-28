@@ -1,6 +1,7 @@
 import logging
 
 import pytest
+from delta import configure_spark_with_delta_pip
 from pyspark.sql import SparkSession
 
 # Suppress overly verbose PySpark logging during tests
@@ -10,19 +11,21 @@ logging.getLogger("py4j").setLevel(logging.ERROR)
 @pytest.fixture(scope="session")
 def spark():
     """
-    Creates a session-scoped SparkSession for Pytest.
-    Using scope='session' ensures the Spark context is created only once
-    per test run, drastically reducing test execution time.
+    Creates a session-scoped SparkSession for Pytest with Delta Lake support.
     """
-    spark_session = (
-        SparkSession.builder.master("local[2]")  # Use 2 local cores
+    builder = (
+        SparkSession.builder.master("local[2]")
         .appName("TelemetryTestFramework")
-        # Reducing it to 4 speeds up local aggregations significantly.
         .config("spark.sql.shuffle.partitions", "4")
         .config("spark.ui.enabled", "false")
         .config("spark.driver.memory", "2g")
-        .getOrCreate()
+        .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
+        .config(
+            "spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog"
+        )
     )
+
+    spark_session = configure_spark_with_delta_pip(builder).getOrCreate()
 
     yield spark_session
 
