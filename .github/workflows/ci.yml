@@ -1,0 +1,39 @@
+name: Telemetry Data Quality CI
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main"]
+
+jobs:
+  lint-and-test:
+    name: Run Ruff & Pytest
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v2
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version-file: ".python-version" 
+
+      - name: Install Dependencies
+        run: uv sync --all-extras --dev
+
+      - name: Enforce Code Quality (Ruff Linter)
+        run: uv run ruff check .
+
+      - name: Enforce Formatting (Ruff Formatter)
+        run: uv run ruff format --check .
+
+      - name: Run Test Framework (Pytest)
+        run: uv run pytest tests/ -v

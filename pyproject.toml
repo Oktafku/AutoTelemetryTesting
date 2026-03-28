@@ -18,3 +18,16 @@ log_cli = true
 log_cli_level = "INFO"
 log_cli_format = "%(asctime)s [%(levelname)s] %(message)s"
 log_cli_date_format = "%Y-%m-%d %H:%M:%S"
+
+[dependency-groups]
+dev = [
+    "ruff>=0.15.8",
+]
+
+[tool.ruff]
+# Increase line length slightly for PySpark dataframe operations
+line-length = 100
+
+[tool.ruff.lint]
+# E (pycodestyle), F (Pyflakes), W (Warning), I (Isort)
+select = ["E", "F", "W", "I"]

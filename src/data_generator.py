@@ -13,10 +13,11 @@ DATA_PATH = "data/telemetry_data.json"
 
 logger = logging.getLogger(__name__)
 
+
 def generate_telemetry_data(num_records: int = 200) -> None:
     """
     Generates mock vehicle telemetry data and writes it to a JSONL file.
-    
+
     Args:
         num_records: The number of telemetry records to generate.
     """
@@ -32,7 +33,9 @@ def generate_telemetry_data(num_records: int = 200) -> None:
             "timestamp": (base_time - timedelta(minutes=i)).isoformat(),
             "speed_kmh": round(random.uniform(0, 130), 1),
             "engine_temp_celsius": round(random.uniform(80, 105), 1),
-            "gps_location": f"{round(random.uniform(-90, 90), 4)}, {round(random.uniform(-180, 180), 4)}",
+            "gps_location": (
+                f"{round(random.uniform(-90, 90), 4)}, {round(random.uniform(-180, 180), 4)}"
+            ),
         }
 
         # --- INJECT ANOMALIES FOR TESTING ---

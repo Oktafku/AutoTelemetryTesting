@@ -1,7 +1,9 @@
 import logging
-from pyspark.sql import SparkSession, DataFrame
+
 import pyspark.sql.functions as F
-from src.config import TELEMETRY_DATA_PATH, LOG_DISPLAY_ROWS, LOG_TRUNCATE_LENGTH
+from pyspark.sql import DataFrame, SparkSession
+
+from src.config import LOG_DISPLAY_ROWS, LOG_TRUNCATE_LENGTH, TELEMETRY_DATA_PATH
 
 logger = logging.getLogger(__name__)
 
@@ -33,9 +35,7 @@ def detect_anomalies(df: DataFrame) -> DataFrame:
     Flags records containing sensor anomalies.
     This addresses the data quality and anomaly detection requirement.
     """
-    logger.info(
-        "Applying anomaly detection rules (speed and engine temperature bounds)."
-    )
+    logger.info("Applying anomaly detection rules (speed and engine temperature bounds).")
 
     # Define physical boundary rules
     is_invalid_speed = (F.col("speed_kmh") < 0) | (F.col("speed_kmh") > 300)
@@ -55,7 +55,7 @@ def aggregate_telemetry(df: DataFrame) -> DataFrame:
     logger.info("Aggregating healthy telemetry data per vehicle.")
 
     # Only aggregate healthy data
-    healthy_df = df.filter(F.col("is_anomaly") == False)
+    healthy_df = df.filter(~F.col("is_anomaly"))
 
     aggregated_df = healthy_df.groupBy("vin").agg(
         F.round(F.avg("speed_kmh"), 2).alias("avg_speed_kmh"),
@@ -73,9 +73,7 @@ if __name__ == "__main__":
 
     logger.info("Starting Telemetry ETL Pipeline...")
 
-    spark = (
-        SparkSession.builder.appName("TelemetryETL").master("local[*]").getOrCreate()
-    )
+    spark = SparkSession.builder.appName("TelemetryETL").master("local[*]").getOrCreate()
 
     spark.sparkContext.setLogLevel("ERROR")
 
@@ -90,12 +88,10 @@ if __name__ == "__main__":
 
         logger.info("Pipeline execution completed successfully.")
 
-        table_string = final_df._jdf.showString(
-            LOG_DISPLAY_ROWS, LOG_TRUNCATE_LENGTH, False
-        )
+        table_string = final_df._jdf.showString(LOG_DISPLAY_ROWS, LOG_TRUNCATE_LENGTH, False)
         logger.info(f"Sample of Processed Aggregated Data:\n{table_string}")
 
-        anomalies_only_df = anomaly_df.filter(F.col("is_anomaly") == True)
+        anomalies_only_df = anomaly_df.filter(F.col("is_anomaly"))
         anomalies_table_string = anomalies_only_df._jdf.showString(
             LOG_DISPLAY_ROWS, LOG_TRUNCATE_LENGTH, False
         )

@@ -1,8 +1,10 @@
 import logging
-from src.data_generator import generate_telemetry_data
-from src.etl import load_data, clean_data, detect_anomalies, aggregate_telemetry
+
 from pyspark.sql import SparkSession
-from src.config import TELEMETRY_DATA_PATH, LOG_DISPLAY_ROWS, LOG_TRUNCATE_LENGTH
+
+from src.config import LOG_DISPLAY_ROWS, LOG_TRUNCATE_LENGTH, TELEMETRY_DATA_PATH
+from src.data_generator import generate_telemetry_data
+from src.etl import aggregate_telemetry, clean_data, detect_anomalies, load_data
 
 # Configure logging
 logging.basicConfig(
@@ -28,9 +30,7 @@ def main():
 
     # 2. Run ETL Pipeline
     logger.info("Starting Spark session...")
-    spark = (
-        SparkSession.builder.appName("TelemetryFramework").master("local[*]").getOrCreate()
-    )
+    spark = SparkSession.builder.appName("TelemetryFramework").master("local[*]").getOrCreate()
     spark.sparkContext.setLogLevel("ERROR")
 
     try:
@@ -51,9 +51,7 @@ def main():
         logger.info("Pipeline execution completed successfully.")
 
         # Show Results
-        table_string = final_df._jdf.showString(
-            LOG_DISPLAY_ROWS, LOG_TRUNCATE_LENGTH, False
-        )
+        table_string = final_df._jdf.showString(LOG_DISPLAY_ROWS, LOG_TRUNCATE_LENGTH, False)
         logger.info(f"Sample of Processed Aggregated Data:\n{table_string}")
 
     except Exception as e:
