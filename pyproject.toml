@@ -9,6 +9,14 @@ dependencies = [
     "pyspark>=4.1.1",
     "pytest>=9.0.2",
 ]
+
+[project.scripts]
+telemetry-validate = "src.main:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
 [tool.pytest.ini_options]
 pythonpath = [
   "."
@@ -35,3 +43,9 @@ line-length = 100
 [tool.ruff.lint]
 # E (pycodestyle), F (Pyflakes), W (Warning), I (Isort)
 select = ["E", "F", "W", "I"]
+
+[tool.uv]
+package = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src"]

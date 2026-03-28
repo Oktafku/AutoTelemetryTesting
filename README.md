@@ -32,8 +32,11 @@ uv sync
 
 ### Running the Pipeline
 ```bash
-# Execute the full Medallion workflow
-uv run python main.py
+# Execute the full Medallion workflow using the project script
+uv run telemetry-validate
+
+# Or via the module path
+uv run python -m src.main
 ```
 
 ### Running the Test Suites
