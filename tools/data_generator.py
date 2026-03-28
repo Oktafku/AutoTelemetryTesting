@@ -22,6 +22,8 @@ def generate_telemetry_data(num_records: int = 200, output_path: str = DATA_PATH
     Generates mock vehicle telemetry data and writes it to a JSONL file using a
     streaming approach to minimize memory footprint.
     """
+    random.seed(42)
+
     vins = [f"VIN{str(i).zfill(5)}" for i in range(1, 11)]  # Increased to 10 vehicles
     base_time = datetime.now()
 
