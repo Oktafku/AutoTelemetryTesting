@@ -1,3 +1,6 @@
+from pyspark.ml.classification import LogisticRegression
+from pyspark.ml.evaluation import MulticlassClassificationEvaluator
+from pyspark.ml.feature import VectorAssembler
 from pyspark.sql import Row
 
 from src.etl import transform_gold, transform_silver
@@ -130,3 +133,54 @@ def test_transform_gold_calculates_correct_aggregations(spark):
     assert result_row["max_engine_temp_celsius"] == 95.0
     # Assert record count is 2 (excluding anomaly)
     assert result_row["record_count"] == 2
+
+
+def test_ml_model_training_and_validation(spark):
+    """Verifies that ML model training and validation are performed correctly."""
+    mock_data = [
+        Row(
+            vin="VIN001",
+            timestamp="2026-03-24T10:00:00",
+            speed_kmh=100.0,
+            engine_temp_celsius=90.0,
+            is_anomaly=False,
+            gps_location="52.2297, 21.0122",
+        ),
+        Row(
+            vin="VIN001",
+            timestamp="2026-03-24T10:00:01",
+            speed_kmh=120.0,
+            engine_temp_celsius=95.0,
+            is_anomaly=False,
+            gps_location="52.2297, 21.0122",
+        ),
+        Row(
+            vin="VIN001",
+            timestamp="2026-03-24T10:00:02",
+            speed_kmh=300.0,
+            engine_temp_celsius=150.0,
+            is_anomaly=True,
+            gps_location="52.2297, 21.0122",
+        ),
+    ]
+    df = spark.createDataFrame(mock_data)
+
+    silver_df = transform_silver(df)
+    ml_df = silver_df.selectExpr(
+        "speed_kmh as feature1",
+        "engine_temp_celsius as feature2",
+        "cast(cast(is_anomaly as int) as double) as label",  # Ensure label is of type double
+    )
+
+    assembler = VectorAssembler(inputCols=["feature1", "feature2"], outputCol="features")
+    assembled_df = assembler.transform(ml_df)
+
+    lr = LogisticRegression(featuresCol="features", labelCol="label", maxIter=10)
+
+    lr_model = lr.fit(assembled_df)
+    predictions = lr_model.transform(assembled_df)
+
+    evaluator = MulticlassClassificationEvaluator(labelCol="label")
+    accuracy = evaluator.evaluate(predictions, {evaluator.metricName: "accuracy"})
+
+    assert accuracy > 0.5, f"ML Model Accuracy too low: {accuracy:.2f}"

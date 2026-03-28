@@ -46,8 +46,8 @@ jobs:
           PYTHONPATH: .
         run: uv run python -m src.data_generator
 
-      - name: Run Test Framework (Pytest)
-        run: uv run pytest tests/ -v -m "not performance"
+      - name: Functional & Data Quality Tests
+        run: uv run pytest tests/ -v -m "not performance" --log-cli-level=INFO
 
-      - name: Run Performance Suite
+      - name: Performance & Scalability Benchmarking
         run: uv run pytest tests/test_performance.py -v -m "performance" --log-cli-level=INFO
