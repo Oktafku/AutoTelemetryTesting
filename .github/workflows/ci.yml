@@ -47,4 +47,7 @@ jobs:
         run: uv run python -m src.data_generator
 
       - name: Run Test Framework (Pytest)
-        run: uv run pytest tests/ -v
+        run: uv run pytest tests/ -v -m "not performance"
+
+      - name: Run Performance Suite
+        run: uv run pytest tests/test_performance.py -v -m "performance" --log-cli-level=INFO

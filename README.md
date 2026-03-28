@@ -2,73 +2,48 @@
 
 A simulation of a production-grade automotive data pipeline in PySpark. This project demonstrates proficiency in big data testing, data quality validation, and anomaly detection for telemetry data.
 
-## 🏗️ Architecture
-1. **Mock Data Generation**: Simulates 200+ vehicle records (JSONL) with embedded sensor anomalies (overheating, illegal speeds).
-2. **ETL Pipeline (PySpark)**:
-   - **Load**: Ingests JSONL data using a memory-safe Python bypass to avoid local Hadoop/Java 21 conflicts.
-   - **Clean**: Drops records missing critical identifiers (VIN, timestamp).
-   - **Detect Anomalies**: Flags records with invalid speeds (<0 or >300 km/h) or engine overheating (>130°C).
-   - **Aggregate**: Computes per-vehicle average speed and maximum engine temperature for healthy records.
-3. **Automated Testing**:
-   - **Unit Tests**: Logic verification with in-memory DataFrames.
-   - **Data Quality (DQ) Tests**: Schema contract validation and anomaly rate thresholds.
+## 🏛️ Architectural Pattern: Medallion (Lakehouse)
+To ensure data reliability and observability, the framework follows the [Databricks Medallion Architecture](https://www.databricks.com/glossary/medallion-architecture):
 
-## 🛠️ Tech Stack
-- **Language**: Python 3.14+ (managed via `uv`)
-- **Engine**: PySpark 4.1.1 (Local Mode)
-- **Testing**: `pytest`
-- **Configuration**: Python-based `src/config.py`
+*   **🥉 Bronze (Raw)**: Captures raw JSON telemetry (VIN, GPS, Speed, Temp) with minimal transformation. Includes ingestion metadata (`ingested_at`) for full audit lineage.
+*   **🥈 Silver (Validated)**: The "Quality Gate." Performs schema enforcement, deduplication, and applies **Physical Boundary Rules** for anomaly detection (e.g., filtering impossible sensor readings).
+*   **🥇 Gold (Curated)**: Business-ready aggregations. Computes rolling vehicle health metrics (Avg Speed, Max Temp) optimized for downstream analytical consumption.
 
-## 🚀 Getting Started
+## 🛠️ Key Engineering Features
+*   **Data Quality Gates & Contracts**: Automated schema validation ensures that incoming data matches expected types, preventing downstream pipeline failures due to schema drift.
+*   **Performance & Scalability Benchmarking**: Includes a dedicated performance suite that validates **Throughput (records/sec)** and **Processing Latency**. It uses a streaming data generator to simulate high-volume scenarios (50k+ records) without memory overhead.
+*   **Anomaly Detection & Governance**: Implements automated flags for sensor failures. The framework includes data governance tests that monitor anomaly rates, providing early warning systems for systemic hardware issues.
+*   **Modern Python Tooling**: Utilizes `uv` for extremely fast, reproducible dependency management and `ruff` for enforcing high code quality standards.
+*   **CI/CD Integration**: Every commit is validated via GitHub Actions, running a multi-stage pipeline of linting, unit testing (with in-memory DataFrames), and performance benchmarking.
 
-### Prerequisites
-- [uv](https://github.com/astral-sh/uv) installed.
-- Java 11/17/21 (required for PySpark).
+## 🚀 Tech Stack
+*   **Data Processing**: PySpark 4.1.1 (Simulated local cluster)
+*   **Storage**: Delta Lake 4.1.0
+*   **Testing**: Pytest (Architected with I/O separation for pure unit testability)
+*   **Environment**: Python 3.14+, `uv`, `ruff`
+
+## 🏁 Execution Guide
 
 ### Installation
 ```bash
-# Clone the repository
-git clone git@github.com:Oktafku/AutoTelemetryTesting.git
-cd AutoTelemetryTesting
-
-# Install dependencies
+# Sync environment and dependencies
 uv sync
 ```
 
-### Usage
+### Running the Pipeline
+```bash
+# Execute the full Medallion workflow
+uv run python main.py
+```
 
-1. **Generate Mock Telemetry Data**
-   ```bash
-   uv run python src/data_generator.py
-   ```
-   This creates `data/telemetry_data.json`.
+### Running the Test Suites
+```bash
+# Functional & Data Quality Tests
+uv run pytest tests/ -m "not performance"
 
-2. **Run the ETL Pipeline**
-   ```bash
-   uv run python src/etl.py
-   ```
-   This will process the data, detect anomalies, and log the aggregated results to the console.
+# Performance & Scalability Benchmarking (with logging)
+uv run pytest tests/test_performance.py -m "performance" --log-cli-level=INFO
+```
 
-3. **Run the Test Suite**
-   ```bash
-   uv run pytest
-   ```
-## ⚙️ CI/CD & Automation
-This repository utilizes **GitHub Actions** (.github/workflows/ci.yml) to enforce quality on every push and pull request. The ephemeral pipeline:
-
-1. Provisions an Ubuntu runner and installs the exact Python version via .python-version.
-2. Syncs dependencies instantly using uv caching.
-3. Dynamically generates mock data.
-4. Enforces strict code quality and formatting using ruff.
-5. Executes the pytest suite.
-
-## 🧪 Testing Strategy
-- **`tests/test_etl.py`**: Validates transformation logic (cleaning, anomaly detection, aggregation) using deterministic mock DataFrames.
-- **`tests/test_data_quality.py`**: Validates the actual generated dataset against a schema contract and business thresholds (e.g., "Anomaly rate must be < 15%").
-- **`tests/environment/`**: Basic sanity check for the Spark environment.
-
-## 🛡️ Data Quality Rules
-- **Schema Contract**: Incoming JSON must strictly match the `vin`, `timestamp`, `speed_kmh`, `engine_temp_celsius`, and `gps_location` fields.
-- **Anomaly Detection**:
-  - `speed_kmh` must be between `0` and `300`.
-  - `engine_temp_celsius` must be `≤ 130.0`.
+---
+*Note: This framework uses a JSON read bypass in the Bronze layer to ensure compatibility with local Java 17+ environments while maintaining the logical structure of a production Databricks workflow.*
