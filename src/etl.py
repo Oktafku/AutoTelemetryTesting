@@ -22,18 +22,13 @@ TELEMETRY_SCHEMA = StructType(
 
 def load_raw_data(spark: SparkSession, file_path: str) -> DataFrame:
     """
-    Bronze Layer Ingestion: Loads raw JSON telemetry data.
-    Uses a local bypass for JSON reading to avoid Hadoop/Java 21 issues.
+    Bronze Layer Ingestion: Loads raw JSON telemetry data natively via Spark.
     """
     logger.info(f"Bronze Layer: Loading raw telemetry from {file_path}")
 
-    import json
-
     try:
-        with open(file_path, "r") as f:
-            records = [json.loads(line) for line in f]
-        df = spark.createDataFrame(records)
-        # Add audit metadata
+        df = spark.read.json(file_path)
+
         return df.withColumn("ingested_at", F.current_timestamp())
     except Exception as e:
         logger.error(f"Failed to load raw data: {e}")

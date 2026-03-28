@@ -44,7 +44,7 @@ jobs:
       - name: Generate Mock Data
         env:
           PYTHONPATH: .
-        run: uv run python -m src.data_generator
+        run: uv run python -m tools.data_generator
 
       - name: Functional & Data Quality Tests
         run: uv run pytest tests/ -v -m "not performance" --log-cli-level=INFO

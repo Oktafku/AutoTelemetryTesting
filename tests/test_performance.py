@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from src.data_generator import generate_telemetry_data
 from src.etl import load_raw_data, transform_gold, transform_silver
+from tools.data_generator import generate_telemetry_data
 
 logger = logging.getLogger(__name__)
 

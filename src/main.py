@@ -1,9 +1,6 @@
 import logging
 
 from delta import configure_spark_with_delta_pip
-from pyspark.ml.classification import LogisticRegression
-from pyspark.ml.evaluation import MulticlassClassificationEvaluator
-from pyspark.ml.feature import VectorAssembler
 from pyspark.sql import SparkSession
 
 from src.config import (
@@ -14,8 +11,8 @@ from src.config import (
     SILVER_DATA_PATH,
     TELEMETRY_DATA_PATH,
 )
-from src.data_generator import generate_telemetry_data
 from src.etl import load_raw_data, transform_gold, transform_silver
+from tools.data_generator import generate_telemetry_data
 
 # Configure logging
 logging.basicConfig(
@@ -74,30 +71,6 @@ def main():
         gold_df.write.format("delta").mode("overwrite").save(GOLD_DATA_PATH)
 
         logger.info("Medallion Pipeline execution completed successfully.")
-
-        # ML Model Training and Validation
-        logger.info("Preparing data for ML model training...")
-        ml_df = silver_df.selectExpr(
-            "speed_kmh as feature1",
-            "engine_temp_celsius as feature2",
-            "cast(is_anomaly as int) as label",
-        )
-
-        assembler = VectorAssembler(inputCols=["feature1", "feature2"], outputCol="features")
-        assembled_df = assembler.transform(ml_df)
-
-        train_data, test_data = assembled_df.randomSplit([0.8, 0.2], seed=42)
-
-        logger.info("Training ML model...")
-        lr = LogisticRegression(featuresCol="features", labelCol="label", maxIter=10)
-        lr_model = lr.fit(train_data)
-
-        logger.info("Evaluating ML model...")
-        predictions = lr_model.transform(test_data)
-        evaluator = MulticlassClassificationEvaluator(labelCol="label")
-        accuracy = evaluator.evaluate(predictions, {evaluator.metricName: "accuracy"})
-
-        logger.info(f"ML Model Accuracy: {accuracy:.2f}")
 
         # Show Results
         table_string = gold_df._jdf.showString(LOG_DISPLAY_ROWS, LOG_TRUNCATE_LENGTH, False)
