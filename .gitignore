@@ -1,0 +1,26 @@
+# Python / uv / Pytest
+.venv/
+.uv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Spark / Hadoop
+derby.log
+metastore_db/
+spark-warehouse/
+
+# Data (Ignore all data files, except maybe a tiny sample later if needed)
+data/*.json
+data/*.parquet
+data/*.csv
+!data/sample_telemetry.json  # Optional: force Git to track a tiny 5-record sample for the repo
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+GEMINI.md
