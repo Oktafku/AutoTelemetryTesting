@@ -1,3 +1,4 @@
+import great_expectations as gx
 import pytest
 
 from src.config import TELEMETRY_DATA_PATH
@@ -5,45 +6,47 @@ from src.etl import load_raw_data, transform_silver
 
 
 @pytest.fixture(scope="module")
-def raw_telemetry_df(spark):
-    """Loads the actual generated mock dataset for quality validation."""
-    return load_raw_data(spark, TELEMETRY_DATA_PATH)
-
-
-def test_raw_data_schema_contract(raw_telemetry_df):
+def gx_validator(spark):
     """
-    Data Contract Validation: Ensures the incoming data hasn't drifted
-    and matches our expected schema (plus ingestion metadata).
+    Initializes a Great Expectations Validator for the Silver layer data.
     """
-    # Note: load_raw_data adds 'ingested_at'
-    expected_fields = {
-        "engine_temp_celsius",
-        "gps_location",
-        "speed_kmh",
-        "timestamp",
-        "vin",
-        "ingested_at",
-    }
-    actual_fields = set(raw_telemetry_df.columns)
+    raw_df = load_raw_data(spark, TELEMETRY_DATA_PATH)
+    silver_df = transform_silver(raw_df)
 
-    assert expected_fields.issubset(actual_fields), (
-        f"Missing expected fields! Found: {actual_fields}"
+    context = gx.get_context()
+
+    data_source = context.data_sources.add_spark("my_spark_datasource")
+
+    data_asset = data_source.add_dataframe_asset(name="silver_telemetry_asset")
+    batch_request = data_asset.build_batch_request(options={"dataframe": silver_df})
+    validator = context.get_validator(
+        batch_request=batch_request, create_expectation_suite_with_name="telemetry_SLA_suite"
+    )
+    return validator
+
+
+def test_anomaly_rate_contract_with_gx(gx_validator):
+    """
+    Data Governance SLA: Ensures that the anomaly rate does not exceed 15%.
+    Uses the GX 'mostly' parameter to enforce the 85% normal-data threshold.
+    """
+    # mostly=0.85 means at least 85% of records must have is_anomaly == False
+    result = gx_validator.expect_column_values_to_be_in_set(
+        column="is_anomaly", value_set=[False], mostly=0.85
+    )
+
+    assert result.success, (
+        f"SLA Breach! Anomaly rate is too high. "
+        f"Unexpected percentage: {result.result.get('unexpected_percent')}%"
     )
 
 
-def test_anomaly_rate_within_acceptable_threshold(raw_telemetry_df):
+def test_schema_contract_with_gx(gx_validator):
     """
-    Data Governance: If more than 15% of our data is anomalous, we might have
-    a systemic sensor failure or a cyber attack, and we should halt the pipeline.
+    Data Contract: Validates that all critical columns exist in the processed dataset.
     """
-    total_records = raw_telemetry_df.count()
+    critical_columns = ["vin", "speed_kmh", "engine_temp_celsius", "is_anomaly"]
 
-    # Apply our silver transformation (which includes anomaly detection)
-    silver_df = transform_silver(raw_telemetry_df)
-    anomalous_records = silver_df.filter(silver_df.is_anomaly).count()
-
-    anomaly_percentage = (anomalous_records / total_records) * 100
-
-    assert anomaly_percentage < 15.0, (
-        f"Critical alert: Anomaly rate too high at {anomaly_percentage}%!"
-    )
+    for col in critical_columns:
+        result = gx_validator.expect_column_to_exist(col)
+        assert result.success, f"Data Contract Violation: Missing critical column '{col}'"

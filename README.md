@@ -52,5 +52,11 @@ uv run pytest tests/test_performance.py -m "performance" --log-cli-level=INFO
 uv run pytest tests/test_model_validation.py
 ```
 
----
-*Note: This framework uses a JSON read bypass in the Bronze layer to ensure compatibility with local Java 17+ environments while maintaining the logical structure of a production Databricks workflow.*
+## 🗺️ Developer Roadmap
+
+To further align this framework with enterprise Azure environments, the following enhancements are planned:
+
+* **☁️ Azure Databricks Integration:** Transition the local execution environment to a remote Databricks cluster using **Databricks Connect v2**. This will allow the Pytest suite to run seamlessly against a live, ephemeral cloud cluster.
+* **🔄 CI/CD Migration to Azure DevOps:** Port the existing GitHub Actions pipeline into an `azure-pipelines.yml` structure, securely injecting Azure Key Vault secrets for Databricks authentication.
+* **🗄️ SQL-Based Quality Rules (Data Contracts):** Introduce pure Spark SQL transformation steps (`spark.sql()`) and corresponding tests to expand upon the PySpark DataFrame API logic, catering to hybrid SQL/Python data engineering teams.
+* **📊 Advanced Data Lineage:** Implement tests targeting Delta Lake's transaction logs (`DESCRIBE HISTORY`) to programmatically validate audit trails and data lineage management.
