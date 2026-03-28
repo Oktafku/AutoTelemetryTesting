@@ -6,8 +6,11 @@ Includes logic for injecting anomalies to test validation rules.
 
 import json
 import logging
+import os
 import random
 from datetime import datetime, timedelta
+
+from src.config import TELEMETRY_DATA_PATH
 
 DATA_PATH = "data/telemetry_data.json"
 
@@ -55,5 +58,6 @@ def generate_telemetry_data(num_records: int = 200) -> None:
 
 
 if __name__ == "__main__":
+    os.makedirs(os.path.dirname(TELEMETRY_DATA_PATH), exist_ok=True)
     generate_telemetry_data(200)
     logger.info("Success! Generated 200 mock records in 'telemetry_data.json'.")

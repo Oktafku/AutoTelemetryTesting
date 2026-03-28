@@ -35,5 +35,12 @@ jobs:
       - name: Enforce Formatting (Ruff Formatter)
         run: uv run ruff format --check .
 
+      - name: Generate Mock Data
+        env:
+          PYTHONPATH: .
+        run: uv run python -m src.data_generator
+
       - name: Run Test Framework (Pytest)
         run: uv run pytest tests/ -v
+
+      
