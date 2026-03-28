@@ -53,6 +53,14 @@ uv sync
    ```bash
    uv run pytest
    ```
+## ⚙️ CI/CD & Automation
+This repository utilizes **GitHub Actions** (.github/workflows/ci.yml) to enforce quality on every push and pull request. The ephemeral pipeline:
+
+1. Provisions an Ubuntu runner and installs the exact Python version via .python-version.
+2. Syncs dependencies instantly using uv caching.
+3. Dynamically generates mock data.
+4. Enforces strict code quality and formatting using ruff.
+5. Executes the pytest suite.
 
 ## 🧪 Testing Strategy
 - **`tests/test_etl.py`**: Validates transformation logic (cleaning, anomaly detection, aggregation) using deterministic mock DataFrames.
