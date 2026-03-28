@@ -1,37 +1,88 @@
 from pyspark.sql import Row
 
-from src.etl import aggregate_telemetry, clean_data, detect_anomalies
+from src.etl import transform_gold, transform_silver
 
 
-def test_clean_data_drops_null_vins_and_timestamps(spark):
-    """Verifies that records missing critical identifiers are dropped."""
-    # Create mock data with intentional nulls
+def test_transform_silver_cleans_and_deduplicates(spark):
+    """Verifies that silver transformation drops nulls, duplicates, and casts types."""
+    # Create mock data with intentional nulls and duplicates
     mock_data = [
-        Row(vin="VIN001", timestamp="2026-03-24T10:00:00", speed_kmh=60.0),
-        Row(vin=None, timestamp="2026-03-24T10:01:00", speed_kmh=65.0),  # Should drop
-        Row(vin="VIN002", timestamp=None, speed_kmh=70.0),  # Should drop
+        Row(
+            vin="VIN001",
+            timestamp="2026-03-24T10:00:00",
+            speed_kmh=60.0,
+            engine_temp_celsius=90.0,
+            gps_location="52.2297, 21.0122",
+        ),
+        Row(
+            vin="VIN001",
+            timestamp="2026-03-24T10:00:00",
+            speed_kmh=60.0,
+            engine_temp_celsius=90.0,
+            gps_location="52.2297, 21.0122",
+        ),  # Duplicate
+        Row(
+            vin=None,
+            timestamp="2026-03-24T10:01:00",
+            speed_kmh=65.0,
+            engine_temp_celsius=90.0,
+            gps_location="52.2297, 21.0122",
+        ),  # Null VIN
+        Row(
+            vin="VIN002",
+            timestamp=None,
+            speed_kmh=70.0,
+            engine_temp_celsius=90.0,
+            gps_location="52.2297, 21.0122",
+        ),  # Null Timestamp
     ]
     df = spark.createDataFrame(mock_data)
 
-    cleaned_df = clean_data(df)
+    silver_df = transform_silver(df)
 
-    # Assert we only have 1 row left
-    assert cleaned_df.count() == 1
-    assert cleaned_df.collect()[0]["vin"] == "VIN001"
+    # Assert we only have 1 row left (deduplicated and nulls dropped)
+    assert silver_df.count() == 1
+    assert silver_df.collect()[0]["vin"] == "VIN001"
+    # Check if processing timestamp was added
+    assert "processed_at" in silver_df.columns
 
 
-def test_detect_anomalies_flags_physical_impossibilities(spark):
-    """Verifies that the anomaly detection logic correctly flags bad sensor readings."""
+def test_transform_silver_flags_anomalies(spark):
+    """Verifies that the silver transformation correctly flags sensor anomalies."""
     mock_data = [
-        Row(vin="VIN001", speed_kmh=120.0, engine_temp_celsius=90.0),  # Healthy
-        Row(vin="VIN002", speed_kmh=-10.0, engine_temp_celsius=90.0),  # Anomaly: Negative speed
-        Row(vin="VIN003", speed_kmh=350.0, engine_temp_celsius=90.0),  # Anomaly: Impossible speed
-        Row(vin="VIN004", speed_kmh=60.0, engine_temp_celsius=140.0),  # Anomaly: Engine overheating
+        Row(
+            vin="VIN001",
+            timestamp="2026-03-24T10:00:00",
+            speed_kmh=120.0,
+            engine_temp_celsius=90.0,
+            gps_location="52.2297, 21.0122",
+        ),  # Healthy
+        Row(
+            vin="VIN002",
+            timestamp="2026-03-24T10:00:01",
+            speed_kmh=-10.0,
+            engine_temp_celsius=90.0,
+            gps_location="52.2297, 21.0122",
+        ),  # Anomaly: Negative speed
+        Row(
+            vin="VIN003",
+            timestamp="2026-03-24T10:00:02",
+            speed_kmh=350.0,
+            engine_temp_celsius=90.0,
+            gps_location="52.2297, 21.0122",
+        ),  # Anomaly: Impossible speed
+        Row(
+            vin="VIN004",
+            timestamp="2026-03-24T10:00:03",
+            speed_kmh=60.0,
+            engine_temp_celsius=140.0,
+            gps_location="52.2297, 21.0122",
+        ),  # Anomaly: Engine overheating
     ]
     df = spark.createDataFrame(mock_data)
 
-    anomaly_df = detect_anomalies(df)
-    results = {row["vin"]: row["is_anomaly"] for row in anomaly_df.collect()}
+    silver_df = transform_silver(df)
+    results = {row["vin"]: row["is_anomaly"] for row in silver_df.collect()}
 
     # Assertions
     assert results["VIN001"] is False
@@ -40,21 +91,42 @@ def test_detect_anomalies_flags_physical_impossibilities(spark):
     assert results["VIN004"] is True
 
 
-def test_aggregate_telemetry_ignores_anomalies_and_calculates_correctly(spark):
-    """Verifies that aggregations only apply to healthy data and math is correct."""
+def test_transform_gold_calculates_correct_aggregations(spark):
+    """Verifies that gold aggregations only apply to healthy data and math is correct."""
     mock_data = [
-        Row(vin="VIN001", speed_kmh=100.0, engine_temp_celsius=90.0, is_anomaly=False),
-        Row(vin="VIN001", speed_kmh=120.0, engine_temp_celsius=95.0, is_anomaly=False),
         Row(
-            vin="VIN001", speed_kmh=300.0, engine_temp_celsius=150.0, is_anomaly=True
+            vin="VIN001",
+            timestamp="2026-03-24T10:00:00",
+            speed_kmh=100.0,
+            engine_temp_celsius=90.0,
+            is_anomaly=False,
+            gps_location="52.2297, 21.0122",
+        ),
+        Row(
+            vin="VIN001",
+            timestamp="2026-03-24T10:00:01",
+            speed_kmh=120.0,
+            engine_temp_celsius=95.0,
+            is_anomaly=False,
+            gps_location="52.2297, 21.0122",
+        ),
+        Row(
+            vin="VIN001",
+            timestamp="2026-03-24T10:00:02",
+            speed_kmh=300.0,
+            engine_temp_celsius=150.0,
+            is_anomaly=True,
+            gps_location="52.2297, 21.0122",
         ),  # Should be ignored
     ]
     df = spark.createDataFrame(mock_data)
 
-    agg_df = aggregate_telemetry(df)
-    result_row = agg_df.collect()[0]
+    gold_df = transform_gold(df)
+    result_row = gold_df.collect()[0]
 
-    # Assert average speed is (100+120)/2 = 110.0 (The 300 should be ignored)
+    # Assert average speed is (100+120)/2 = 110.0
     assert result_row["avg_speed_kmh"] == 110.0
-    # Assert max temp is 95.0 (The 150 should be ignored)
+    # Assert max temp is 95.0
     assert result_row["max_engine_temp_celsius"] == 95.0
+    # Assert record count is 2 (excluding anomaly)
+    assert result_row["record_count"] == 2

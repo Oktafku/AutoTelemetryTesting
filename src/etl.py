@@ -2,66 +2,97 @@ import logging
 
 import pyspark.sql.functions as F
 from pyspark.sql import DataFrame, SparkSession
+from pyspark.sql.types import DoubleType, StringType, StructField, StructType
 
 from src.config import LOG_DISPLAY_ROWS, LOG_TRUNCATE_LENGTH, TELEMETRY_DATA_PATH
 
 logger = logging.getLogger(__name__)
 
+# Explicit Schema for Silver Layer Enforcement
+TELEMETRY_SCHEMA = StructType(
+    [
+        StructField("vin", StringType(), False),
+        StructField("timestamp", StringType(), False),
+        StructField("speed_kmh", DoubleType(), True),
+        StructField("engine_temp_celsius", DoubleType(), True),
+        StructField("gps_location", StringType(), True),
+    ]
+)
 
-def load_data(spark: SparkSession, file_path: str) -> DataFrame:
-    """Loads JSON telemetry data into a PySpark DataFrame."""
-    logger.info(f"Loading telemetry data from: {file_path}")
+
+def load_raw_data(spark: SparkSession, file_path: str) -> DataFrame:
+    """
+    Bronze Layer Ingestion: Loads raw JSON telemetry data.
+    Uses a local bypass for JSON reading to avoid Hadoop/Java 21 issues.
+    """
+    logger.info(f"Bronze Layer: Loading raw telemetry from {file_path}")
 
     import json
 
-    with open(file_path, "r") as f:
-        records = [json.loads(line) for line in f]
+    try:
+        with open(file_path, "r") as f:
+            records = [json.loads(line) for line in f]
+        df = spark.createDataFrame(records)
+        # Add audit metadata
+        return df.withColumn("ingested_at", F.current_timestamp())
+    except Exception as e:
+        logger.error(f"Failed to load raw data: {e}")
+        raise
 
-    return spark.createDataFrame(records, samplingRatio=1.0)
 
-
-def clean_data(df: DataFrame) -> DataFrame:
+def transform_silver(df: DataFrame) -> DataFrame:
     """
-    Cleans the raw dataframe.
-    - Drops records with missing critical identifiers (VIN or timestamp).
+    Silver Layer Transformation:
+    - Enforces schema and types.
+    - Drops duplicates based on VIN and timestamp.
+    - Removes records with null critical identifiers.
+    - Flags sensor anomalies.
     """
-    logger.info("Cleaning data: dropping records with missing VIN or timestamp.")
-    cleaned_df = df.dropna(subset=["vin", "timestamp"])
-    return cleaned_df
+    logger.info("Silver Layer: Cleaning, deduplicating, and flagging anomalies.")
 
+    # 1. Deduplication & Null Handling
+    cleaned_df = df.dropDuplicates(["vin", "timestamp"]).dropna(subset=["vin", "timestamp"])
 
-def detect_anomalies(df: DataFrame) -> DataFrame:
-    """
-    Flags records containing sensor anomalies.
-    This addresses the data quality and anomaly detection requirement.
-    """
-    logger.info("Applying anomaly detection rules (speed and engine temperature bounds).")
+    # 2. Type Casting & Schema Alignment
+    for field in TELEMETRY_SCHEMA.fields:
+        if field.name in cleaned_df.columns:
+            cleaned_df = cleaned_df.withColumn(field.name, F.col(field.name).cast(field.dataType))
+        else:
+            # Add missing optional columns as nulls
+            cleaned_df = cleaned_df.withColumn(field.name, F.lit(None).cast(field.dataType))
 
-    # Define physical boundary rules
+    # 3. Anomaly Detection Logic
     is_invalid_speed = (F.col("speed_kmh") < 0) | (F.col("speed_kmh") > 300)
     is_overheating = F.col("engine_temp_celsius") > 130.0
 
-    anomaly_df = df.withColumn(
+    silver_df = cleaned_df.withColumn(
         "is_anomaly", F.when(is_invalid_speed | is_overheating, True).otherwise(False)
-    )
-    return anomaly_df
+    ).withColumn("processed_at", F.current_timestamp())
+
+    return silver_df
 
 
-def aggregate_telemetry(df: DataFrame) -> DataFrame:
+def transform_gold(df: DataFrame) -> DataFrame:
     """
-    Aggregates data per vehicle to find the maximum engine temperature
-    and average speed. Excludes anomalies from the clean aggregation.
+    Gold Layer Transformation:
+    - Aggregates healthy telemetry data per vehicle for business reporting.
     """
-    logger.info("Aggregating healthy telemetry data per vehicle.")
+    logger.info("Gold Layer: Generating vehicle health aggregations.")
 
     # Only aggregate healthy data
     healthy_df = df.filter(~F.col("is_anomaly"))
 
-    aggregated_df = healthy_df.groupBy("vin").agg(
-        F.round(F.avg("speed_kmh"), 2).alias("avg_speed_kmh"),
-        F.max("engine_temp_celsius").alias("max_engine_temp_celsius"),
+    gold_df = (
+        healthy_df.groupBy("vin")
+        .agg(
+            F.round(F.avg("speed_kmh"), 2).alias("avg_speed_kmh"),
+            F.max("engine_temp_celsius").alias("max_engine_temp_celsius"),
+            F.count("timestamp").alias("record_count"),
+        )
+        .withColumn("report_generated_at", F.current_timestamp())
     )
-    return aggregated_df
+
+    return gold_df
 
 
 if __name__ == "__main__":
@@ -71,34 +102,23 @@ if __name__ == "__main__":
         format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     )
 
-    logger.info("Starting Telemetry ETL Pipeline...")
+    logger.info("Starting Telemetry ETL Pipeline (Local Simulation)...")
 
     spark = SparkSession.builder.appName("TelemetryETL").master("local[*]").getOrCreate()
-
     spark.sparkContext.setLogLevel("ERROR")
 
     try:
-        # Define the path to the mock data we generated earlier
-
         # Execute the pipeline steps
-        raw_df = load_data(spark, TELEMETRY_DATA_PATH)
-        clean_df = clean_data(raw_df)
-        anomaly_df = detect_anomalies(clean_df)
-        final_df = aggregate_telemetry(anomaly_df)
+        bronze_df = load_raw_data(spark, TELEMETRY_DATA_PATH)
+        silver_df = transform_silver(bronze_df)
+        gold_df = transform_gold(silver_df)
 
         logger.info("Pipeline execution completed successfully.")
 
-        table_string = final_df._jdf.showString(LOG_DISPLAY_ROWS, LOG_TRUNCATE_LENGTH, False)
-        logger.info(f"Sample of Processed Aggregated Data:\n{table_string}")
-
-        anomalies_only_df = anomaly_df.filter(F.col("is_anomaly"))
-        anomalies_table_string = anomalies_only_df._jdf.showString(
-            LOG_DISPLAY_ROWS, LOG_TRUNCATE_LENGTH, False
-        )
-        logger.warning(f"Sample of Detected Anomalies:\n{anomalies_table_string}")
+        table_string = gold_df._jdf.showString(LOG_DISPLAY_ROWS, LOG_TRUNCATE_LENGTH, False)
+        logger.info(f"Sample of Gold Data:\n{table_string}")
 
     except Exception as e:
-        logger.exception(f"Pipeline failed due to an unexpected error: {e}")
+        logger.exception(f"Pipeline failed: {e}")
     finally:
-        logger.info("Stopping Spark session.")
         spark.stop()

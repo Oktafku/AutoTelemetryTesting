@@ -3,9 +3,16 @@ import logging
 from delta import configure_spark_with_delta_pip
 from pyspark.sql import SparkSession
 
-from src.config import LOG_DISPLAY_ROWS, LOG_TRUNCATE_LENGTH, TELEMETRY_DATA_PATH
+from src.config import (
+    BRONZE_DATA_PATH,
+    GOLD_DATA_PATH,
+    LOG_DISPLAY_ROWS,
+    LOG_TRUNCATE_LENGTH,
+    SILVER_DATA_PATH,
+    TELEMETRY_DATA_PATH,
+)
 from src.data_generator import generate_telemetry_data
-from src.etl import aggregate_telemetry, clean_data, detect_anomalies, load_data
+from src.etl import load_raw_data, transform_gold, transform_silver
 
 # Configure logging
 logging.basicConfig(
@@ -20,7 +27,7 @@ def main():
     """
     Main entry point for the Telemetry Validation Framework.
     1. Generates fresh mock data.
-    2. Runs the Spark ETL pipeline.
+    2. Runs the Spark ETL pipeline (Medallion Architecture).
     3. Displays results.
     """
     logger.info("Initializing Connected Vehicle Telemetry Framework...")
@@ -36,7 +43,8 @@ def main():
         .master("local[*]")
         .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
         .config(
-            "spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog"
+            "spark.sql.catalog.spark_catalog",
+            "org.apache.spark.sql.delta.catalog.DeltaCatalog",
         )
     )
 
@@ -45,25 +53,28 @@ def main():
     spark.sparkContext.setLogLevel("ERROR")
 
     try:
-        logger.info("Executing ETL Pipeline steps...")
+        logger.info("Executing Medallion ETL Pipeline...")
 
-        # Load
-        raw_df = load_data(spark, TELEMETRY_DATA_PATH)
+        # 1. BRONZE LAYER (Load & Save Raw Data)
+        bronze_df = load_raw_data(spark, TELEMETRY_DATA_PATH)
+        logger.info(f"Writing raw data to Bronze Layer: {BRONZE_DATA_PATH}")
+        bronze_df.write.format("delta").mode("overwrite").save(BRONZE_DATA_PATH)
 
-        # Clean
-        clean_df = clean_data(raw_df)
+        # 2. SILVER LAYER (Clean, Deduplicate, Flag & Save)
+        silver_df = transform_silver(bronze_df)
+        logger.info(f"Writing validated data to Silver Layer: {SILVER_DATA_PATH}")
+        silver_df.write.format("delta").mode("overwrite").save(SILVER_DATA_PATH)
 
-        # Anomaly Detection
-        anomaly_df = detect_anomalies(clean_df)
+        # 3. GOLD LAYER (Aggregate & Save)
+        gold_df = transform_gold(silver_df)
+        logger.info(f"Writing aggregated business data to Gold Layer: {GOLD_DATA_PATH}")
+        gold_df.write.format("delta").mode("overwrite").save(GOLD_DATA_PATH)
 
-        # Aggregation
-        final_df = aggregate_telemetry(anomaly_df)
-
-        logger.info("Pipeline execution completed successfully.")
+        logger.info("Medallion Pipeline execution completed successfully.")
 
         # Show Results
-        table_string = final_df._jdf.showString(LOG_DISPLAY_ROWS, LOG_TRUNCATE_LENGTH, False)
-        logger.info(f"Sample of Processed Aggregated Data:\n{table_string}")
+        table_string = gold_df._jdf.showString(LOG_DISPLAY_ROWS, LOG_TRUNCATE_LENGTH, False)
+        logger.info(f"Sample of Processed Gold Data (Aggregated Vehicle Health):\n{table_string}")
 
     except Exception as e:
         logger.exception(f"Framework execution failed: {e}")
