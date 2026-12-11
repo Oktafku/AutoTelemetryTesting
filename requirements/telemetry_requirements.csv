@@ -1,0 +1,12 @@
+id,statement,metric,comparator,threshold,rationale,impact,likelihood,change
+REQ-DQ-01,Every record carries vehicle ID trip ID and timestamp,identity_missing_share,<=,0,A record that cannot be traced to a vehicle and trip cannot be used as evidence for anything,3,1,1
+REQ-DQ-02,Vehicle speed is present,speed_completeness,>=,0.99,Speed is the base signal for every downstream use; reference weeks show 100 %,3,1,2
+REQ-DQ-03,Engine RPM is present for combustion and hybrid vehicles,rpm_completeness_combustion,>=,0.99,The MAF estimator needs RPM; PHEV/EV records may legitimately have none so they are out of scope,3,2,2
+REQ-DQ-04,Speed RPM and absolute load stay within physical limits,out_of_range_share,<=,0.001,Out-of-range values point to decoding or unit errors; rows are quarantined; limits in src/checks.py are proposals per engine family,2,2,2
+REQ-DQ-05,Speed changes are physically possible (<= 40 km/h per s for steps > 10 km/h),implausible_accel_share,<=,0.005,About 1.1 g; reference weeks show 0.15-0.37 % so above 0.5 % points to a logger or timestamp fault,2,2,2
+REQ-DQ-06,No RPM signal freezes while the car changes speed,stuck_rpm_trips,<=,0,A frozen sensor feeds the estimator a constant; reference weeks show none (RPM 0 while moving is excluded: engine off in hybrids),3,2,2
+REQ-DQ-07,Sampling has no long gaps within a trip,gap_share,<=,0.01,Gaps > 5 s break rate-of-change checks; reference weeks show 0.1-0.2 %,1,2,1
+REQ-MON-01,Model input distributions stay close to the reference batch,input_drift_max_psi,<=,0.2,PSI rule of thumb; weeks 1 and 2 and a July week all stay under 0.06 on speed rpm and load (outside temperature is excluded: it drifts with the season by design),3,2,3
+REQ-MON-02,No group of vehicles changes its speed scale,speed_scale_outlier_share,<=,0.1,A unit or scaling change after a fleet update hits many vehicles at once and fleet-level PSI misses it (demo fault with part of the fleet in mph: fleet PSI 0.07); single vehicles outside the band are listed for review,3,2,3
+REQ-ML-01,MAF estimator meets its declared accuracy before release,maf_mae_reference_holdout,<=,5.0,Declared value: hold-out MAE 4.5 g/s on the reference week rounded up to 5.0,3,1,2
+REQ-ML-02,MAF estimator keeps its declared accuracy on field data,maf_mae_current,<=,6.25,1.25 x declared MAE (5.0); post-release monitoring of the declared accuracy,3,2,3

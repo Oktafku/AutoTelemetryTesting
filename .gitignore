@@ -25,3 +25,4 @@ data/*.csv
 *.swp
 GEMINI.md
 .aider*
+reports/

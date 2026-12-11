@@ -48,3 +48,13 @@ jobs:
 
       - name: Performance & Scalability Benchmarking
         run: uv run pytest tests/test_performance.py -v -m "performance" --log-cli-level=INFO
+
+      - name: Evidence report (VED sample)
+        run: uv run telemetry-evidence
+
+      - name: Upload evidence report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidence-report
+          path: reports/
