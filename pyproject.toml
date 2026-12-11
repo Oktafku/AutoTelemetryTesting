@@ -13,6 +13,7 @@ dependencies = [
 
 [project.scripts]
 telemetry-validate = "src.main:main"
+telemetry-evidence = "src.evidence:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -24,6 +25,7 @@ pythonpath = [
 ]
 markers = [
     "performance: Slow tests that measure throughput and scalability (run separately in CI)",
+    "req(id): requirement ID in requirements/telemetry_requirements.csv that the test verifies",
 ]
 
 # LOGS

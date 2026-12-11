@@ -1,66 +1,90 @@
-# 🚗 Connected Vehicle Telemetry Validation & Test Automation Framework
+# Vehicle telemetry validation with requirement-traced evidence
 
-A simulation of a production-grade automotive data pipeline in PySpark. This project demonstrates proficiency in big data testing, data quality validation, and anomaly detection for telemetry data.
+A PySpark pipeline and test suite that checks real vehicle telemetry against written requirements and produces a
+dated evidence report: requirement, check, threshold, measured value, pass or fail, ranked by risk.
 
-## 🏛️ Architectural Pattern: Medallion (Lakehouse)
-To ensure data reliability and observability, the framework follows the [Databricks Medallion Architecture](https://www.databricks.com/glossary/medallion-architecture):
+The data is a public subset of the [Vehicle Energy Dataset](https://github.com/gsoh/VED) (OBD-II logs from cars
+in Ann Arbor, Michigan, 2017-2018, Apache-2.0). See [`datasets/ved_sample/NOTICE.md`](datasets/ved_sample/NOTICE.md).
 
-*   **🥉 Bronze (Raw)**: Captures raw JSON telemetry (VIN, GPS, Speed, Temp) with minimal transformation. Includes ingestion metadata (`ingested_at`) for full audit lineage.
-*   **🥈 Silver (Validated)**: The "Quality Gate." Performs schema enforcement, deduplication, and applies **Physical Boundary Rules** for anomaly detection (e.g., filtering impossible sensor readings).
-*   **🥇 Gold (Curated)**: Business-ready aggregations. Computes rolling vehicle health metrics (Avg Speed, Max Temp) optimized for downstream analytical consumption.
+## What it shows
 
-## 🛠️ Key Engineering Features
-*   **Data Quality Gates & Contracts**: Automated schema validation ensures that incoming data matches expected types, preventing downstream pipeline failures due to schema drift.
-*   **Performance & Scalability Benchmarking**: Includes a dedicated performance suite that validates **Throughput (records/sec)** and **Processing Latency**. It uses a streaming data generator to simulate high-volume scenarios (50k+ records) without memory overhead.
-*   **Anomaly Detection & Governance**: Implements automated flags for sensor failures. The framework includes data governance tests that monitor anomaly rates, providing early warning systems for systemic hardware issues.
-*   **Data Drift Check**: Compares a current window of telemetry with a reference window using the Population Stability Index (PSI) per feature (`src/drift.py`). Default alarm threshold 0.2 (a common rule of thumb, tune per feature). It catches fleet-wide shifts that no single-record rule sees: in `tests/test_drift.py` engine temperatures run 3 °C warmer, every record stays under the 130 °C limit, and the drift check still flags it (PSI ≈ 0.75) while speed stays quiet. Windows under 1,000 rows get a warning, because at ~100 rows sampling noise alone can push PSI past 0.2.
-*   **ML Model Validation**: A decision-tree anomaly classifier is trained on generated telemetry and checked against a hand-labelled golden dataset for accuracy and for recall on the anomaly class (missed anomalies are the costly error).
-*   **Modern Python Tooling**: Utilizes `uv` for extremely fast, reproducible dependency management and `ruff` for enforcing high code quality standards.
-*   **CI/CD Integration**: Every commit is validated via GitHub Actions, running a multi-stage pipeline of linting, unit testing (with in-memory DataFrames), and performance benchmarking.
+The question behind it: after a model or a data pipeline is released, how do you show that it still meets what
+you declared, and that the data feeding it is still sound? Detecting drift is the easy part; open-source tools do
+it. The harder part is tying each check to a requirement with a reason for its threshold, and producing evidence
+someone else can audit.
 
-## 🚀 Tech Stack
-*   **Data Processing**: PySpark 4.1.1 (Simulated local cluster)
-*   **Storage**: Delta Lake 4.1.0
-*   **Testing**: Pytest (Architected with I/O separation for pure unit testability)
-*   **Environment**: Python 3.11, Java 17+ (for Spark), `uv`, `ruff`
+- **Requirements with reasons.** [`requirements/telemetry_requirements.csv`](requirements/telemetry_requirements.csv)
+  holds 11 requirements. Each has a metric, a threshold, the reason for that threshold (most come from what the
+  real reference weeks show) and a risk score: impact × likelihood × change, each 1-3.
+- **Checks for real telemetry faults** ([`src/checks.py`](src/checks.py)): physical range, impossible speed
+  jumps, a frozen RPM signal, sampling gaps, missing signals. Flagged records go to quarantine instead of being
+  dropped silently.
+- **Drift and model monitoring**: per-feature PSI against the reference week ([`src/drift.py`](src/drift.py)), a
+  per-vehicle speed-scale fingerprint, and the declared accuracy of a small ML component (a mass-air-flow
+  estimator, [`src/maf_model.py`](src/maf_model.py)) checked before release and on field data.
+- **Evidence report** ([`src/evidence.py`](src/evidence.py)): JSON and Markdown, with generation time, git commit,
+  a hash of the requirements file, both data windows and the quarantine count. Exit code 1 if any requirement
+  fails, so CI can gate on it.
 
-## 🏁 Execution Guide
+## Findings from the real data
 
-### Installation
+These shaped the requirements; they are the part a generic template would get wrong.
+
+| Observation | Consequence |
+|---|---|
+| RPM is 0 for minutes while some cars move | Almost all of it is hybrids and plug-in hybrids driving with the engine off. A naive stuck-sensor check flags every hybrid; RPM 0 is excluded |
+| RPM is missing for 2-8 % of records | All of it comes from the PHEV/EV in the sample. Completeness is required for ICE and HEV only |
+| Outside air temperature has PSI 5-8 between weeks | It follows the season. A drift alarm on it would fire every week, so it is not a monitored model input |
+| 0.15-0.37 % of samples show a speed step over 10 km/h at more than 40 km/h per s | Most likely logger timing. The requirement allows up to 0.5 % and ignores smaller steps (1 km/h resolution over 100 ms already gives 10 km/h per s) |
+| Speed, RPM and load PSI stay under 0.06 even from November to July | The inputs of the estimator are stable across seasons in this fleet |
+
+And from the injected faults:
+
+| Fault (`--fault`) | Caught by | Not caught by |
+|---|---|---|
+| `stuck-rpm`: RPM freezes on three long trips | REQ-DQ-06 stuck sensor | Drift (RPM PSI stays at 0.01) |
+| `speed-mph`: part of the fleet reports mph after an update | REQ-MON-02 per-vehicle speed per RPM | Fleet-level PSI on speed (0.07, under 0.2) |
+| `load-scaled`: absolute load reported × 0.7 | REQ-MON-01 drift on load (PSI 0.73) | The accuracy check: estimator MAE does not move |
+
+The last two rows are the point of the exercise: one check type is not enough, and which check catches what has to
+be shown, not assumed.
+
+## Run it
+
+Requires Python 3.11, Java 17 or 21 (for Spark) and [uv](https://docs.astral.sh/uv/).
+
 ```bash
-# Sync environment and dependencies
 uv sync
-```
 
-### Running the Pipeline
-```bash
-# Execute the full Medallion workflow using the project script
-uv run telemetry-validate
+# Evidence report: reference week 2017-11-01, current week 2017-11-08
+uv run telemetry-evidence                    # writes reports/evidence-ved_171108_week.{md,json}
+uv run telemetry-evidence --fault speed-mph  # same week with a simulated unit change
+uv run telemetry-evidence --current datasets/ved_sample/ved_180718_week.csv.gz   # July
 
-# Or via the module path
-uv run python -m src.main
-```
-
-### Running the Test Suites
-```bash
-# Functional & Data Quality Tests
+# Tests (unit tests for each check, end-to-end report with each fault)
 uv run pytest tests/ -m "not performance"
 
-# Performance & Scalability Benchmarking (with logging)
-uv run pytest tests/test_performance.py -m "performance" --log-cli-level=INFO
-
-# ML Model Validation Tests
-uv run pytest tests/test_model_validation.py
-
-# Data Drift Tests
-uv run pytest tests/test_drift.py
+# Original synthetic medallion pipeline (bronze/silver/gold Delta tables) and its benchmark
+uv run telemetry-validate
+uv run pytest tests/test_performance.py -m performance
 ```
 
-## 🗺️ Developer Roadmap
+Tests that verify a requirement carry its ID: `@pytest.mark.req("REQ-DQ-06")`.
 
-To further align this framework with enterprise Azure environments, the following enhancements are planned:
+## Limits
 
-* **☁️ Azure Databricks Integration:** Transition the local execution environment to a remote Databricks cluster using **Databricks Connect v2**. This will allow the Pytest suite to run seamlessly against a live, ephemeral cloud cluster.
-* **🔄 CI/CD Migration to Azure DevOps:** Port the existing GitHub Actions pipeline into an `azure-pipelines.yml` structure, securely injecting Azure Key Vault secrets for Databricks authentication.
-* **🗄️ SQL-Based Quality Rules (Data Contracts):** Introduce pure Spark SQL transformation steps (`spark.sql()`) and corresponding tests to expand upon the PySpark DataFrame API logic, catering to hybrid SQL/Python data engineering teams.
-* **📊 Advanced Data Lineage:** Implement tests targeting Delta Lake's transaction logs (`DESCRIBE HISTORY`) to programmatically validate audit trails and data lineage management.
+- The MAF estimator uses RPM and load only, without engine displacement, so its error is large (MAE about
+  4.5 g/s). It is a stand-in for a learned component with a declared accuracy, not a good MAF model.
+- Thresholds come from three weeks of 30 vehicles. On a real programme they would come from the system
+  requirements and a longer baseline.
+- The plausibility limits (speed 0-250 km/h, RPM 0-8000, absolute load 0-300 %) are proposals for passenger cars.
+
+## Layout
+
+```
+requirements/   telemetry_requirements.csv (the requirements and thresholds)
+src/            ved.py (loader), checks.py, drift.py, maf_model.py, evidence.py; etl.py + main.py (synthetic pipeline)
+tools/          faults.py (fault injection), build_ved_sample.py, data_generator.py (synthetic data)
+datasets/       ved_sample/ (VED subset, NOTICE.md)
+tests/          one file per module; test_evidence.py runs the report end to end
+```
