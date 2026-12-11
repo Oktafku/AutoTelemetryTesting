@@ -17,34 +17,45 @@ DATA_PATH = "data/telemetry_data.json"
 logger = logging.getLogger(__name__)
 
 
-def generate_telemetry_data(num_records: int = 200, output_path: str = DATA_PATH) -> None:
+# Fixed start time so the same seed always produces the same file
+BASE_TIME = datetime(2026, 1, 1, 12, 0, 0)
+
+
+def generate_telemetry_data(
+    num_records: int = 200,
+    output_path: str = DATA_PATH,
+    seed: int = 42,
+    temp_offset_celsius: float = 0.0,
+) -> None:
     """
     Generates mock vehicle telemetry data and writes it to a JSONL file using a
     streaming approach to minimize memory footprint.
+
+    `temp_offset_celsius` shifts every normal engine temperature reading, to simulate
+    a gradual fleet-wide change (e.g. degraded cooling) that the drift check should catch.
     """
-    random.seed(42)
+    rng = random.Random(seed)
 
     vins = [f"VIN{str(i).zfill(5)}" for i in range(1, 11)]  # Increased to 10 vehicles
-    base_time = datetime.now()
 
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
 
     with open(output_path, "w") as f:
         for i in range(num_records):
             record = {
-                "vin": random.choice(vins),
-                "timestamp": (base_time - timedelta(seconds=i)).isoformat(),
-                "speed_kmh": round(random.uniform(0, 130), 1),
-                "engine_temp_celsius": round(random.uniform(80, 105), 1),
+                "vin": rng.choice(vins),
+                "timestamp": (BASE_TIME - timedelta(seconds=i)).isoformat(),
+                "speed_kmh": round(rng.uniform(0, 130), 1),
+                "engine_temp_celsius": round(rng.uniform(80, 105) + temp_offset_celsius, 1),
                 "gps_location": (
-                    f"{round(random.uniform(-90, 90), 4)}, {round(random.uniform(-180, 180), 4)}"
+                    f"{round(rng.uniform(-90, 90), 4)}, {round(rng.uniform(-180, 180), 4)}"
                 ),
             }
 
             # --- INJECT ANOMALIES ---
-            anomaly_chance = random.random()
+            anomaly_chance = rng.random()
             if anomaly_chance < 0.05:
-                record["speed_kmh"] = random.choice([-15.0, 310.0])
+                record["speed_kmh"] = rng.choice([-15.0, 310.0])
             elif anomaly_chance > 0.95:
                 record["engine_temp_celsius"] = 145.0
 

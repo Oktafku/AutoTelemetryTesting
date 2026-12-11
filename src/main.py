@@ -11,6 +11,7 @@ from src.config import (
     SILVER_DATA_PATH,
     TELEMETRY_DATA_PATH,
 )
+from src.drift import detect_drift, split_by_time
 from src.etl import load_raw_data, transform_gold, transform_silver
 from tools.data_generator import generate_telemetry_data
 
@@ -33,8 +34,9 @@ def main():
     logger.info("Initializing Connected Vehicle Telemetry Framework...")
 
     # 1. Generate Mock Data
-    logger.info("Generating mock telemetry data (200 records)...")
-    generate_telemetry_data(200)
+    # 5,000 records: enough for each drift window to hold > 1,000 rows (see src/drift.py)
+    logger.info("Generating mock telemetry data (5,000 records)...")
+    generate_telemetry_data(5_000)
 
     # 2. Run ETL Pipeline
     logger.info("Starting Spark session with Delta Lake support...")
@@ -64,6 +66,14 @@ def main():
         silver_df = transform_silver(bronze_df)
         logger.info(f"Writing validated data to Silver Layer: {SILVER_DATA_PATH}")
         silver_df.write.format("delta").mode("overwrite").save(SILVER_DATA_PATH)
+
+        # DRIFT CHECK (older half of the batch is the reference, newer half is current)
+        reference_df, current_df = split_by_time(silver_df.filter("NOT is_anomaly"))
+        drift_results = detect_drift(
+            reference_df, current_df, columns=["speed_kmh", "engine_temp_celsius"]
+        )
+        drifted = [r.column for r in drift_results if r.drifted]
+        logger.info(f"Drift check: {'drift in ' + ', '.join(drifted) if drifted else 'no drift'}")
 
         # 3. GOLD LAYER (Aggregate & Save)
         gold_df = transform_gold(silver_df)
