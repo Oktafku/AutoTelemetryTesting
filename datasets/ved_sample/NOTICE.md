@@ -2,7 +2,7 @@
 
 These files are a subset of the **Vehicle Energy Dataset (VED)** by Geunseob Oh, David J. LeBlanc and Huei Peng,
 University of Michigan: https://github.com/gsoh/VED. Licensed under the Apache License 2.0
-(https://www.apache.org/licenses/LICENSE-2.0).
+(https://www.apache.org/licenses/LICENSE-2.0); a copy of the licence as published with VED is in `LICENSE-VED`.
 
 Paper: G. Oh, D. J. LeBlanc, H. Peng, "Vehicle Energy Dataset (VED), A Large-scale Dataset for Vehicle Energy
 Consumption Research", IEEE Transactions on Intelligent Transportation Systems, 2020.
